@@ -33,29 +33,46 @@ export default function FinancialMetricsBar({
     }
   }, [selectedBatch]);
 
-  const availableBatches = useMemo(() => {
-    const batchSet = new Set();
-    products.forEach((p) => {
-      if (p.batch_reference && String(p.batch_reference).trim()) {
-        batchSet.add(String(p.batch_reference).trim().toUpperCase());
-      }
-    });
-    customers.forEach((c) => {
-      (c.history || []).forEach((h) => {
-        if (h.batch && String(h.batch).trim()) {
-          batchSet.add(String(h.batch).trim().toUpperCase());
-        }
-      });
-    });
-    if (selectedBatch !== 'ALL') {
-      batchSet.add(selectedBatch);
-    }
-    return ['ALL', ...Array.from(batchSet)];
-  }, [products, customers, selectedBatch]);
-
   const normalizeBatch = useCallback(
     (val) => String(val || '').trim().toUpperCase(),
     []
+  );
+
+  // Extract all batch references directly from inventory products (+ history/saved default)
+  const availableBatches = useMemo(() => {
+    const batchSet = new Set();
+
+    (products || []).forEach((p) => {
+      const rawBatch =
+        p.batch_reference ?? p.batchReference ?? p.batch ?? '';
+      const clean = normalizeBatch(rawBatch);
+      if (clean) {
+        batchSet.add(clean);
+      }
+    });
+
+    (customers || []).forEach((c) => {
+      (c.history || []).forEach((h) => {
+        const clean = normalizeBatch(h.batch);
+        if (clean) {
+          batchSet.add(clean);
+        }
+      });
+    });
+
+    if (selectedBatch && selectedBatch !== 'ALL') {
+      batchSet.add(normalizeBatch(selectedBatch));
+    }
+
+    return ['ALL', ...Array.from(batchSet)];
+  }, [products, customers, selectedBatch, normalizeBatch]);
+
+  const getProductBatch = useCallback(
+    (product) =>
+      normalizeBatch(
+        product.batch_reference ?? product.batchReference ?? product.batch ?? ''
+      ),
+    [normalizeBatch]
   );
 
   const matchesSelectedBatch = useCallback(
@@ -68,8 +85,11 @@ export default function FinancialMetricsBar({
 
   const getProductSoldQtyForBatch = useCallback(
     (product) => {
-      const targetBatch = normalizeBatch(product.batch_reference);
-      return customers.reduce((acc, c) => {
+      const targetBatch = getProductBatch(product);
+      const activeScopeBatch =
+        selectedBatch === 'ALL' ? targetBatch : normalizeBatch(selectedBatch);
+
+      return (customers || []).reduce((acc, c) => {
         return (
           acc +
           (c.history || []).reduce((hAcc, h) => {
@@ -82,20 +102,28 @@ export default function FinancialMetricsBar({
                   (!item.productId &&
                     String(item.name || '').trim().toLowerCase() ===
                       String(product.name || '').trim().toLowerCase());
-                const itemBatch = normalizeBatch(item.batch || h.batch || product.batch_reference);
+                const itemBatch = normalizeBatch(
+                  item.batch || h.batch || targetBatch
+                );
                 const batchOk =
-                  selectedBatch === 'ALL' ? itemBatch === targetBatch : itemBatch === normalizeBatch(selectedBatch);
+                  selectedBatch === 'ALL'
+                    ? itemBatch === targetBatch
+                    : itemBatch === activeScopeBatch;
 
-                return sameProduct && batchOk ? iAcc + (parseInt(item.qty, 10) || 0) : iAcc;
+                return sameProduct && batchOk
+                  ? iAcc + (parseInt(item.qty, 10) || 0)
+                  : iAcc;
               }, 0);
               return hAcc + matchedSum;
             }
 
             const sameLegacyProduct =
               String(h.product_id || h.productId) === String(product.id);
-            const entryBatch = normalizeBatch(h.batch || product.batch_reference);
+            const entryBatch = normalizeBatch(h.batch || targetBatch);
             const batchOk =
-              selectedBatch === 'ALL' ? entryBatch === targetBatch : entryBatch === normalizeBatch(selectedBatch);
+              selectedBatch === 'ALL'
+                ? entryBatch === targetBatch
+                : entryBatch === activeScopeBatch;
 
             return sameLegacyProduct && batchOk
               ? hAcc + (parseInt(h.qty, 10) || 1)
@@ -104,7 +132,7 @@ export default function FinancialMetricsBar({
         );
       }, 0);
     },
-    [customers, selectedBatch, normalizeBatch]
+    [customers, selectedBatch, getProductBatch, normalizeBatch]
   );
 
   const metrics = useMemo(() => {
@@ -122,7 +150,7 @@ export default function FinancialMetricsBar({
     const scopedProducts =
       selectedBatch === 'ALL'
         ? products
-        : products.filter((p) => matchesSelectedBatch(p.batch_reference));
+        : products.filter((p) => matchesSelectedBatch(getProductBatch(p)));
 
     const inventoryCost = scopedProducts.reduce((acc, p) => {
       const soldQty = getProductSoldQtyForBatch(p);
@@ -159,27 +187,27 @@ export default function FinancialMetricsBar({
       return acc + (parseFloat(p.cost_price) || 0) * soldQty;
     }, 0);
 
-    // Sales & debt calculation per batch (or across all batches when selectedBatch === 'ALL')
     let salesRevenue = 0;
     let outstandingDebt = 0;
 
     if (selectedBatch === 'ALL') {
-      salesRevenue = customers.reduce(
+      salesRevenue = (customers || []).reduce(
         (acc, c) =>
           acc +
           (c.history || []).reduce(
-            (hAcc, h) => (h.type === 'Payment' ? hAcc : hAcc + (parseFloat(h.total) || 0)),
+            (hAcc, h) =>
+              h.type === 'Payment' ? hAcc : hAcc + (parseFloat(h.total) || 0),
             0
           ),
         0
       );
-      outstandingDebt = customers.reduce(
+      outstandingDebt = (customers || []).reduce(
         (acc, c) => acc + (parseFloat(c.totalDebt) || 0),
         0
       );
     } else {
       const target = normalizeBatch(selectedBatch);
-      customers.forEach((c) => {
+      (customers || []).forEach((c) => {
         let batchSaleTotal = 0;
         let batchPaidTotal = 0;
         let batchPaymentsReconciled = 0;
@@ -199,11 +227,13 @@ export default function FinancialMetricsBar({
             );
             if (matchingItems.length > 0) {
               const itemsSum = matchingItems.reduce(
-                (s, it) => s + (parseFloat(it.price) || 0) * (parseInt(it.qty, 10) || 0),
+                (s, it) =>
+                  s + (parseFloat(it.price) || 0) * (parseInt(it.qty, 10) || 0),
                 0
               );
               const fullSaleTotal = parseFloat(h.total) || itemsSum;
-              const ratio = fullSaleTotal > 0 ? Math.min(1, itemsSum / fullSaleTotal) : 1;
+              const ratio =
+                fullSaleTotal > 0 ? Math.min(1, itemsSum / fullSaleTotal) : 1;
               batchSaleTotal += itemsSum;
               batchPaidTotal += (parseFloat(h.paid) || 0) * ratio;
             }
@@ -214,7 +244,10 @@ export default function FinancialMetricsBar({
         });
 
         salesRevenue += batchSaleTotal;
-        const batchRemaining = Math.max(0, batchSaleTotal - batchPaidTotal - batchPaymentsReconciled);
+        const batchRemaining = Math.max(
+          0,
+          batchSaleTotal - batchPaidTotal - batchPaymentsReconciled
+        );
         outstandingDebt += batchRemaining;
       });
     }
@@ -233,6 +266,7 @@ export default function FinancialMetricsBar({
     priceMap,
     selectedBatch,
     matchesSelectedBatch,
+    getProductBatch,
     getProductSoldQtyForBatch,
     normalizeBatch,
     fallbackInventoryCost,
@@ -252,12 +286,14 @@ export default function FinancialMetricsBar({
     <div className="space-y-3">
       {/* Batch Selector & Persistent Default Indicator */}
       <div className="bg-white px-4 py-3 rounded-xl border border-gray-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <Layers className="w-4 h-4 text-[#f68b1e] shrink-0" />
           <span className="font-bold text-gray-700">Métriques Financières :</span>
           <span className="inline-flex items-center gap-1 bg-orange-50 text-orange-800 border border-orange-200 font-extrabold px-2.5 py-0.5 rounded-lg text-[11px]">
             <Pin className="w-3 h-3" />
-            {selectedBatch === 'ALL' ? 'Tous les Batches (Global)' : `Batch par défaut : ${selectedBatch}`}
+            {selectedBatch === 'ALL'
+              ? 'Tous les Batches (Global)'
+              : `Batch par défaut : ${selectedBatch}`}
           </span>
         </div>
 
@@ -298,9 +334,13 @@ export default function FinancialMetricsBar({
       {/* 6 Financial Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
-          <p className="text-[10px] font-extrabold uppercase text-gray-400">Total Achat Initial</p>
+          <p className="text-[10px] font-extrabold uppercase text-gray-400">
+            Total Achat Initial
+          </p>
           <p className="text-sm sm:text-lg font-black text-gray-900 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalInventoryCost.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalInventoryCost.toLocaleString()}`}
           </p>
         </div>
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
@@ -308,31 +348,49 @@ export default function FinancialMetricsBar({
             Valeur Vente {selectedBatch === 'ALL' ? 'Totale' : selectedBatch}
           </p>
           <p className="text-sm sm:text-lg font-black text-indigo-600 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalExpectedRevenue.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalExpectedRevenue.toLocaleString()}`}
           </p>
         </div>
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
-          <p className="text-[10px] font-extrabold uppercase text-gray-400">Valeur Stock Actuel</p>
+          <p className="text-[10px] font-extrabold uppercase text-gray-400">
+            Valeur Stock Actuel
+          </p>
           <p className="text-sm sm:text-lg font-black text-orange-600 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalPotentialRetail.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalPotentialRetail.toLocaleString()}`}
           </p>
         </div>
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
-          <p className="text-[10px] font-extrabold uppercase text-gray-400">Coût March. Vendues</p>
+          <p className="text-[10px] font-extrabold uppercase text-gray-400">
+            Coût March. Vendues
+          </p>
           <p className="text-sm sm:text-lg font-black text-purple-600 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalGoodsSoldCost.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalGoodsSoldCost.toLocaleString()}`}
           </p>
         </div>
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
-          <p className="text-[10px] font-extrabold uppercase text-gray-400">Total Ventes</p>
+          <p className="text-[10px] font-extrabold uppercase text-gray-400">
+            Total Ventes
+          </p>
           <p className="text-sm sm:text-lg font-black text-blue-600 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalSalesRevenue.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalSalesRevenue.toLocaleString()}`}
           </p>
         </div>
         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs text-center sm:text-left">
-          <p className="text-[10px] font-extrabold uppercase text-gray-400">Dettes Restantes</p>
+          <p className="text-[10px] font-extrabold uppercase text-gray-400">
+            Dettes Restantes
+          </p>
           <p className="text-sm sm:text-lg font-black text-red-600 mt-1">
-            {isFiguresHidden ? '••••••••' : `${metrics.totalOutstandingDebt.toLocaleString()}`}
+            {isFiguresHidden
+              ? '••••••••'
+              : `${metrics.totalOutstandingDebt.toLocaleString()}`}
           </p>
         </div>
       </div>
