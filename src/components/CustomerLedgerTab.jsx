@@ -1,5 +1,17 @@
-import React from 'react';
-import { Trash2, Pencil, Phone, Calendar, Bell, Lock, Tag } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  Trash2,
+  Pencil,
+  Phone,
+  Calendar,
+  Bell,
+  Lock,
+  Tag,
+  Plus,
+  X,
+  ShoppingBag,
+  Calculator
+} from 'lucide-react';
 import { getEffectiveBatchPrice, getNextPaymentDate } from '../utils/batchPricing';
 
 export default function CustomerLedgerTab({
@@ -38,190 +50,95 @@ export default function CustomerLedgerTab({
   onSetEditingPayment,
   onDeletePayment
 }) {
+  const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
+  const [activeKeypadField, setActiveKeypadField] = useState(null); // 'qty' | 'paid' | null
+  const [keypadTargetValue, setKeypadTargetValue] = useState('');
+
   const debtorsList = customers.filter((c) => c.totalDebt > 0);
 
+  // Keep focused inputs scrolled into the visible area above mobile/tablet keypads
+  const handleInputFocus = (e) => {
+    setTimeout(() => {
+      e.target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 250);
+  };
+
+  useEffect(() => {
+    if (!isSaleModalOpen) {
+      setActiveKeypadField(null);
+      setKeypadTargetValue('');
+    }
+  }, [isSaleModalOpen]);
+
+  const openInlineKeypad = (field) => {
+    setActiveKeypadField(field);
+    if (field === 'qty') {
+      setKeypadTargetValue(String(cartQty ?? '1'));
+    } else if (field === 'paid') {
+      setKeypadTargetValue(String(ledgerForm.initialPaid ?? ''));
+    }
+  };
+
+  const applyKeypadValue = (nextStr) => {
+    setKeypadTargetValue(nextStr);
+    if (activeKeypadField === 'qty') {
+      setCartQty(nextStr === '' ? '1' : nextStr);
+    } else if (activeKeypadField === 'paid') {
+      setLedgerForm((prev) => ({ ...prev, initialPaid: nextStr }));
+    }
+  };
+
+  const handleKeypadDigit = (digit) => {
+    const base = keypadTargetValue === '0' ? '' : keypadTargetValue;
+    applyKeypadValue(`${base}${digit}`);
+  };
+
+  const handleKeypadBackspace = () => {
+    applyKeypadValue(keypadTargetValue.slice(0, -1));
+  };
+
+  const handleKeypadClear = () => {
+    applyKeypadValue('');
+  };
+
+  const handleSaleSubmit = async (e) => {
+    await onFinalizeSale(e);
+    setActiveKeypadField(null);
+    setKeypadTargetValue('');
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm h-fit space-y-4">
-        <h3 className="font-bold text-xs uppercase tracking-wide text-gray-700 pb-2 border-b">
-          Enregistrer une Vente (Prix Batch Actuel)
-        </h3>
-        <form onSubmit={onFinalizeSale} className="space-y-4">
-          <div>
-            <label className="text-[10px] text-gray-400 font-bold block mb-1">
-              Sélectionner le Client (Existant ou Nouveau)
-            </label>
-            <select
-              value={ledgerForm.customerId}
-              onChange={(e) => setLedgerForm({ ...ledgerForm, customerId: e.target.value })}
-              className="w-full border p-2.5 text-xs rounded-lg"
-              required
-            >
-              <option value="">-- Choisir un Client --</option>
-              <option value="new">+ Enregistrer un Nouveau Client</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.phone || 'N/A'})
-                </option>
-              ))}
-            </select>
-          </div>
-          {ledgerForm.customerId === 'new' && (
-            <div className="space-y-3 p-3 bg-gray-50 rounded-lg border">
-              <input
-                type="text"
-                placeholder="Nom du Client"
-                value={ledgerForm.newName}
-                onChange={(e) => setLedgerForm({ ...ledgerForm, newName: e.target.value })}
-                className="w-full border p-2 text-xs rounded-lg bg-white"
-                required
-              />
-              <input
-                type="text"
-                placeholder="Numéro de Téléphone"
-                value={ledgerForm.newPhone}
-                onChange={(e) => setLedgerForm({ ...ledgerForm, newPhone: e.target.value })}
-                className="w-full border p-2 text-xs rounded-lg bg-white"
-                required
-              />
-            </div>
-          )}
+    <div className="space-y-6">
+      {/* Trigger Bar + Live Summary Strip */}
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="font-black text-xs sm:text-sm uppercase tracking-wide text-gray-900">
+            Ventes & Registre Clients (Prix Batch Actuel)
+          </h3>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Ouvrez le formulaire en pop-up pour voir clairement vos sélections pendant la saisie.
+          </p>
+        </div>
 
-          <div className="bg-gray-50 p-3.5 rounded-xl border space-y-3">
-            <label className="text-[10px] text-gray-500 font-bold uppercase block">
-              Ajouter des articles (Nouveau Batch ou Reste Ancien Batch au Prix Actuel)
-            </label>
-            <div className="grid grid-cols-1 gap-2">
-              <select
-                value={cartProductId}
-                onChange={(e) => setCartProductId(e.target.value)}
-                className="w-full border p-2 text-xs rounded-lg bg-white"
-              >
-                <option value="">-- Choisir un produit en stock --</option>
-                {products
-                  .filter((p) => (parseInt(p.quantity, 10) || 0) > 0)
-                  .map((p) => {
-                    const activePrice = getEffectiveBatchPrice(p, priceMap);
-                    return (
-                      <option key={p.id} value={p.id}>
-                        [{p.batch_reference}] {p.name} - {activePrice.toLocaleString()} (Stock:{' '}
-                        {p.quantity})
-                      </option>
-                    );
-                  })}
-              </select>
-              <div className="flex space-x-2">
-                <input
-                  type="number"
-                  min="1"
-                  placeholder="Qté"
-                  value={cartQty}
-                  onChange={(e) => setCartQty(e.target.value)}
-                  className="w-20 border p-2 text-xs rounded-lg bg-white text-center font-bold"
-                />
-                <button
-                  type="button"
-                  onClick={onAddToCart}
-                  className="flex-1 bg-orange-600 text-white text-xs font-bold py-2 px-3 rounded-lg uppercase"
-                >
-                  + Ajouter
-                </button>
-              </div>
-            </div>
-
-            {cartItems.length > 0 && (
-              <div className="mt-3 bg-white rounded-lg border overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-gray-100 text-gray-500 font-bold border-b">
-                    <tr>
-                      <th className="p-2">Article (Batch)</th>
-                      <th className="p-2 text-center">Qté</th>
-                      <th className="p-2 text-right">Prix U.</th>
-                      <th className="p-2 text-center">Act</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {cartItems.map((item, index) => (
-                      <tr key={index}>
-                        <td className="p-2 font-bold">
-                          <div>{item.name}</div>
-                          <span className="text-[10px] text-orange-600">{item.batch}</span>
-                        </td>
-                        <td className="p-2 text-center">
-                          <input
-                            type="number"
-                            min="1"
-                            value={item.qty}
-                            onChange={(e) => onUpdateCartItemQty(index, e.target.value)}
-                            className="w-12 border text-center p-1 rounded font-bold text-xs"
-                          />
-                        </td>
-                        <td className="p-2 text-right">
-                          <input
-                            type="number"
-                            value={item.price}
-                            onChange={(e) => onUpdateCartItemPrice(index, e.target.value)}
-                            className="w-20 border text-right p-1 rounded font-bold text-xs"
-                          />
-                        </td>
-                        <td className="p-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => onRemoveFromCart(index)}
-                            className="text-red-500"
-                          >
-                            <Trash2 className="w-4 h-4 inline" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="text-[10px] text-gray-400 font-bold block mb-1">
-              Montant Payé Initial
-            </label>
-            <input
-              type="number"
-              placeholder="Montant payé"
-              value={ledgerForm.initialPaid}
-              onChange={(e) => setLedgerForm({ ...ledgerForm, initialPaid: e.target.value })}
-              className="w-full border p-2.5 text-xs rounded-lg"
-              required
-            />
-          </div>
-
+        <div className="flex items-center gap-3">
           {cartItems.length > 0 && (
-            <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs space-y-1">
-              <div className="flex justify-between text-gray-600">
-                <span>Total Panier:</span>
-                <span className="font-bold">{cartTotal.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-gray-600">
-                <span>Montant Payé:</span>
-                <span className="font-bold text-green-600">{paidAmount.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between border-t border-orange-200 pt-1 text-orange-900 font-extrabold">
-                <span>Ajouté à la Dette:</span>
-                <span>{remainingDebt.toLocaleString()}</span>
-              </div>
-            </div>
+            <span className="bg-orange-100 text-orange-800 text-xs font-extrabold px-3 py-1.5 rounded-lg">
+              Panier: {cartItems.length} ({cartTotal.toLocaleString()})
+            </span>
           )}
           <button
-            type="submit"
-            disabled={cartItems.length === 0}
-            className="w-full bg-black hover:bg-gray-800 disabled:bg-gray-300 text-white text-xs py-3 rounded-lg font-bold uppercase tracking-wider"
+            type="button"
+            onClick={() => setIsSaleModalOpen(true)}
+            className="bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-black px-4 py-2.5 rounded-xl uppercase tracking-wider flex items-center gap-2 shadow-xs"
           >
-            Terminer & Enregistrer
+            <Plus className="w-4 h-4 text-[#f68b1e]" />
+            <span>Enregistrer une Vente</span>
           </button>
-        </form>
+        </div>
       </div>
 
-      <div className="lg:col-span-2 space-y-6">
+      {/* Debtors & Ledger Section */}
+      <div className="space-y-6">
         <div className="bg-amber-50 border border-amber-200 p-5 rounded-xl shadow-xs space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-amber-200">
             <h4 className="font-black text-xs uppercase tracking-wide text-amber-900 flex items-center">
@@ -233,7 +150,7 @@ export default function CustomerLedgerTab({
             </span>
           </div>
           {debtorsList.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {debtorsList.map((debtor) => (
                 <div
                   key={debtor.id}
@@ -309,6 +226,7 @@ export default function CustomerLedgerTab({
                   onChange={(e) =>
                     setEditingCustomer({ ...editingCustomer, name: e.target.value })
                   }
+                  onFocus={handleInputFocus}
                   className="border p-2 text-xs rounded bg-white"
                   required
                   placeholder="Nom"
@@ -319,6 +237,7 @@ export default function CustomerLedgerTab({
                   onChange={(e) =>
                     setEditingCustomer({ ...editingCustomer, phone: e.target.value })
                   }
+                  onFocus={handleInputFocus}
                   className="border p-2 text-xs rounded bg-white"
                   required
                   placeholder="Téléphone"
@@ -333,7 +252,7 @@ export default function CustomerLedgerTab({
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {customers.map((c) => {
               const isUnlocked = unlockedCustomers[c.id];
               const visibleHistory =
@@ -401,11 +320,13 @@ export default function CustomerLedgerTab({
                           >
                             <input
                               type="number"
+                              inputMode="numeric"
                               placeholder="Montant du paiement"
                               value={paymentForm.customerId === c.id ? paymentForm.amount : ''}
                               onChange={(e) =>
                                 setPaymentForm({ amount: e.target.value, customerId: c.id })
                               }
+                              onFocus={handleInputFocus}
                               className="w-full border p-1.5 text-xs rounded bg-white"
                               required
                             />
@@ -541,6 +462,310 @@ export default function CustomerLedgerTab({
           </div>
         </div>
       </div>
+
+      {/* SALE POP-UP MODAL: Positioned upper-center with generous bottom clearance so keypad stays below */}
+      {isSaleModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-start justify-center pt-3 sm:pt-8 px-3 pb-48 overflow-y-auto">
+          <div className="bg-white w-full max-w-lg rounded-2xl border border-gray-200 shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 bg-zinc-950 text-white">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#f68b1e]" />
+                <h3 className="font-black text-xs sm:text-sm uppercase tracking-wide">
+                  Enregistrer une Vente (Prix Batch Actuel)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSaleModalOpen(false)}
+                className="text-gray-300 hover:text-white p-1 rounded-lg"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Body with bottom breathing room above keyboard */}
+            <div className="p-4 sm:p-5 max-h-[62dvh] overflow-y-auto pb-24">
+              <form onSubmit={handleSaleSubmit} className="space-y-4">
+                <div>
+                  <label className="text-[10px] text-gray-500 font-bold uppercase block mb-1">
+                    Sélectionner le Client (Existant ou Nouveau)
+                  </label>
+                  <select
+                    value={ledgerForm.customerId}
+                    onChange={(e) => setLedgerForm({ ...ledgerForm, customerId: e.target.value })}
+                    className="w-full border p-2.5 text-xs rounded-lg bg-white font-semibold"
+                    required
+                  >
+                    <option value="">-- Choisir un Client --</option>
+                    <option value="new">+ Enregistrer un Nouveau Client</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.phone || 'N/A'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {ledgerForm.customerId === 'new' && (
+                  <div className="space-y-3 p-3 bg-gray-50 rounded-xl border">
+                    <input
+                      type="text"
+                      placeholder="Nom du Client"
+                      value={ledgerForm.newName}
+                      onChange={(e) => setLedgerForm({ ...ledgerForm, newName: e.target.value })}
+                      onFocus={handleInputFocus}
+                      className="w-full border p-2 text-xs rounded-lg bg-white"
+                      required
+                    />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="Numéro de Téléphone"
+                      value={ledgerForm.newPhone}
+                      onChange={(e) => setLedgerForm({ ...ledgerForm, newPhone: e.target.value })}
+                      onFocus={handleInputFocus}
+                      className="w-full border p-2 text-xs rounded-lg bg-white"
+                      required
+                    />
+                  </div>
+                )}
+
+                <div className="bg-gray-50 p-3.5 rounded-xl border space-y-3">
+                  <label className="text-[10px] text-gray-500 font-bold uppercase block">
+                    Ajouter des articles (Nouveau Batch ou Reste Ancien Batch au Prix Actuel)
+                  </label>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <select
+                      value={cartProductId}
+                      onChange={(e) => setCartProductId(e.target.value)}
+                      className="w-full border p-2.5 text-xs rounded-lg bg-white font-medium"
+                    >
+                      <option value="">-- Choisir un produit en stock --</option>
+                      {products
+                        .filter((p) => (parseInt(p.quantity, 10) || 0) > 0)
+                        .map((p) => {
+                          const activePrice = getEffectiveBatchPrice(p, priceMap);
+                          return (
+                            <option key={p.id} value={p.id}>
+                              [{p.batch_reference}] {p.name} - {activePrice.toLocaleString()} (Stock:{' '}
+                              {p.quantity})
+                            </option>
+                          );
+                        })}
+                    </select>
+
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center border rounded-lg bg-white pr-1">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          placeholder="Qté"
+                          value={cartQty}
+                          onChange={(e) => setCartQty(e.target.value)}
+                          onFocus={handleInputFocus}
+                          className="w-16 p-2 text-xs text-center font-bold focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => openInlineKeypad('qty')}
+                          title="Clavier numérique Qté"
+                          className={`p-1.5 rounded ${
+                            activeKeypadField === 'qty'
+                              ? 'bg-orange-100 text-orange-700'
+                              : 'text-gray-400 hover:text-gray-700'
+                          }`}
+                        >
+                          <Calculator className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onAddToCart}
+                        className="flex-1 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold py-2.5 px-3 rounded-lg uppercase"
+                      >
+                        + Ajouter
+                      </button>
+                    </div>
+                  </div>
+
+                  {cartItems.length > 0 && (
+                    <div className="mt-3 bg-white rounded-lg border overflow-x-auto">
+                      <table className="w-full text-left text-xs min-w-[340px]">
+                        <thead className="bg-gray-100 text-gray-500 font-bold border-b">
+                          <tr>
+                            <th className="p-2">Article (Batch)</th>
+                            <th className="p-2 text-center">Qté</th>
+                            <th className="p-2 text-right">Prix U.</th>
+                            <th className="p-2 text-center">Act</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {cartItems.map((item, index) => (
+                            <tr key={index}>
+                              <td className="p-2 font-bold">
+                                <div>{item.name}</div>
+                                <span className="text-[10px] text-orange-600">{item.batch}</span>
+                              </td>
+                              <td className="p-2 text-center">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="1"
+                                  value={item.qty}
+                                  onChange={(e) => onUpdateCartItemQty(index, e.target.value)}
+                                  onFocus={handleInputFocus}
+                                  className="w-12 border text-center p-1 rounded font-bold text-xs"
+                                />
+                              </td>
+                              <td className="p-2 text-right">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  value={item.price}
+                                  onChange={(e) => onUpdateCartItemPrice(index, e.target.value)}
+                                  onFocus={handleInputFocus}
+                                  className="w-20 border text-right p-1 rounded font-bold text-xs"
+                                />
+                              </td>
+                              <td className="p-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveFromCart(index)}
+                                  className="text-red-500"
+                                >
+                                  <Trash2 className="w-4 h-4 inline" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-gray-500 font-bold uppercase block mb-1">
+                    Montant Payé Initial
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      placeholder="Montant payé"
+                      value={ledgerForm.initialPaid}
+                      onChange={(e) =>
+                        setLedgerForm({ ...ledgerForm, initialPaid: e.target.value })
+                      }
+                      onFocus={handleInputFocus}
+                      className="flex-1 border p-2.5 text-xs rounded-lg font-bold"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => openInlineKeypad('paid')}
+                      className={`px-3 py-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 ${
+                        activeKeypadField === 'paid'
+                          ? 'bg-orange-100 border-orange-300 text-orange-800'
+                          : 'bg-gray-50 border-gray-200 text-gray-700'
+                      }`}
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      <span>Pavé</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Optional On-Screen Keypad rendered cleanly below the inputs */}
+                {activeKeypadField && (
+                  <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-zinc-700">
+                        Saisie {activeKeypadField === 'qty' ? 'Quantité' : 'Montant Payé'}:{' '}
+                        <span className="text-orange-600 font-black">
+                          {keypadTargetValue || '0'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveKeypadField(null)}
+                        className="text-xs font-bold text-gray-500 hover:text-gray-900"
+                      >
+                        Fermer pavé
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                        <button
+                          key={digit}
+                          type="button"
+                          onClick={() => handleKeypadDigit(digit)}
+                          className="py-2 bg-white border border-gray-200 rounded-lg text-sm font-black text-gray-900 active:bg-orange-100"
+                        >
+                          {digit}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleKeypadClear}
+                        className="py-2 bg-red-50 border border-red-200 rounded-lg text-xs font-extrabold text-red-600"
+                      >
+                        Effacer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleKeypadDigit('0')}
+                        className="py-2 bg-white border border-gray-200 rounded-lg text-sm font-black text-gray-900 active:bg-orange-100"
+                      >
+                        0
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleKeypadBackspace}
+                        className="py-2 bg-gray-100 border border-gray-200 rounded-lg text-xs font-extrabold text-gray-700"
+                      >
+                        ← Retour
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {cartItems.length > 0 && (
+                  <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs space-y-1">
+                    <div className="flex justify-between text-gray-600">
+                      <span>Total Panier:</span>
+                      <span className="font-bold">{cartTotal.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between text-gray-600">
+                      <span>Montant Payé:</span>
+                      <span className="font-bold text-green-600">
+                        {paidAmount.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t border-orange-200 pt-1 text-orange-900 font-extrabold">
+                      <span>Ajouté à la Dette:</span>
+                      <span>{remainingDebt.toLocaleString()}</span>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={cartItems.length === 0}
+                  className="w-full bg-black hover:bg-gray-800 disabled:bg-gray-300 text-white text-xs py-3 rounded-lg font-bold uppercase tracking-wider"
+                >
+                  Terminer & Enregistrer
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
