@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from './utils/supabaseClient';
-import { LogOut, Users, Package, Eye, Lock, Unlock } from 'lucide-react';
+import { LogOut, Users, Package, Eye, Lock, Unlock, BarChart3 } from 'lucide-react';
 import {
   SAMPLE_IKENNA_INVOICE_ITEMS,
   DEFAULT_PRODUCT_IMAGE,
@@ -14,6 +14,7 @@ import FinancialMetricsBar from './components/FinancialMetricsBar';
 import InventoryBatchTab from './components/InventoryBatchTab';
 import CustomerLedgerTab from './components/CustomerLedgerTab';
 import StorefrontPreviewTab from './components/StorefrontPreviewTab';
+import ProductBatchAnalysisTab from './components/ProductBatchAnalysisTab';
 import AdminModals from './components/AdminModals';
 
 const TAB_STORAGE_KEY = 'akuDonActiveTab';
@@ -31,7 +32,7 @@ export default function AdminApp() {
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const saved = localStorage.getItem(TAB_STORAGE_KEY);
-      return saved === 'inventory' || saved === 'customers' || saved === 'storefront'
+      return ['inventory', 'customers', 'storefront', 'analysis'].includes(saved)
         ? saved
         : 'inventory';
     } catch {
@@ -895,6 +896,7 @@ export default function AdminApp() {
       let newTotal = 0;
       let newTotalQty = 0;
       const updatedItems = [];
+      const stockAdjustments = {};
 
       for (const editedItem of editingSale.items) {
         const originalItem = editingSale.originalItems.find(
@@ -908,6 +910,7 @@ export default function AdminApp() {
           if (prod) {
             const newStock = prod.quantity + qtyDiff;
             if (newStock < 0) throw new Error(`Stock insuffisant pour ${prod.name}`);
+            stockAdjustments[String(prod.id)] = newStock;
             await supabase
               .from('products')
               .update({ quantity: newStock, stock_status: newStock > 0 })
@@ -945,6 +948,39 @@ export default function AdminApp() {
           goods: goodsDescription || 'Aucun article (Remboursé)'
         })
         .eq('id', editingSale.id);
+
+      // Immediate local state update for products & customers
+      if (Object.keys(stockAdjustments).length > 0) {
+        setProducts((prev) =>
+          prev.map((p) => {
+            const nextQty = stockAdjustments[String(p.id)];
+            if (nextQty === undefined) return p;
+            return { ...p, quantity: nextQty, stock_status: nextQty > 0 };
+          })
+        );
+      }
+
+      setCustomers((prev) =>
+        prev.map((c) =>
+          String(c.id) === String(customer.id)
+            ? {
+                ...c,
+                totalDebt: newCustomerDebt,
+                history: (c.history || []).map((h) =>
+                  h.id === editingSale.id
+                    ? {
+                        ...h,
+                        items: updatedItems,
+                        total: newTotal,
+                        qty: newTotalQty,
+                        goods: goodsDescription || 'Aucun article (Remboursé)'
+                      }
+                    : h
+                )
+              }
+            : c
+        )
+      );
 
       setEditingSale(null);
       await refreshAllLiveData();
@@ -1311,6 +1347,15 @@ export default function AdminApp() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('analysis')}
+              className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
+                activeTab === 'analysis' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" /> <span>Analyse Produits & Stock</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('storefront')}
               className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
                 activeTab === 'storefront' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
@@ -1438,6 +1483,15 @@ export default function AdminApp() {
             onDeleteSale={handleDeleteSale}
             onSetEditingPayment={setEditingPayment}
             onDeletePayment={handleDeletePayment}
+          />
+        )}
+
+        {activeTab === 'analysis' && (
+          <ProductBatchAnalysisTab
+            products={products}
+            customers={customers}
+            priceMap={priceMap}
+            isFiguresHidden={isFiguresHidden}
           />
         )}
 
