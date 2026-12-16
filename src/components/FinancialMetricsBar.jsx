@@ -38,24 +38,32 @@ export default function FinancialMetricsBar({
     []
   );
 
-  // Extract all batch references directly from inventory products (+ history/saved default)
+  const getProductBatch = useCallback(
+    (product) =>
+      normalizeBatch(
+        product?.batch_reference ?? product?.batchReference ?? product?.batch ?? ''
+      ),
+    [normalizeBatch]
+  );
+
+  // Extract all batches directly from inventory products (+ customer history & saved default)
   const availableBatches = useMemo(() => {
     const batchSet = new Set();
 
     (products || []).forEach((p) => {
-      const rawBatch =
-        p.batch_reference ?? p.batchReference ?? p.batch ?? '';
-      const clean = normalizeBatch(rawBatch);
-      if (clean) {
-        batchSet.add(clean);
-      }
+      const b = getProductBatch(p);
+      if (b) batchSet.add(b);
     });
 
     (customers || []).forEach((c) => {
       (c.history || []).forEach((h) => {
-        const clean = normalizeBatch(h.batch);
-        if (clean) {
-          batchSet.add(clean);
+        const b = normalizeBatch(h?.batch);
+        if (b && b !== 'CURRENT-BATCH') batchSet.add(b);
+        if (Array.isArray(h?.items)) {
+          h.items.forEach((it) => {
+            const ib = normalizeBatch(it?.batch);
+            if (ib && ib !== 'N/A') batchSet.add(ib);
+          });
         }
       });
     });
@@ -65,29 +73,14 @@ export default function FinancialMetricsBar({
     }
 
     return ['ALL', ...Array.from(batchSet)];
-  }, [products, customers, selectedBatch, normalizeBatch]);
-
-  const getProductBatch = useCallback(
-    (product) =>
-      normalizeBatch(
-        product.batch_reference ?? product.batchReference ?? product.batch ?? ''
-      ),
-    [normalizeBatch]
-  );
-
-  const matchesSelectedBatch = useCallback(
-    (batchVal) => {
-      if (selectedBatch === 'ALL') return true;
-      return normalizeBatch(batchVal) === normalizeBatch(selectedBatch);
-    },
-    [selectedBatch, normalizeBatch]
-  );
+  }, [products, customers, selectedBatch, getProductBatch, normalizeBatch]);
 
   const getProductSoldQtyForBatch = useCallback(
     (product) => {
-      const targetBatch = getProductBatch(product);
-      const activeScopeBatch =
-        selectedBatch === 'ALL' ? targetBatch : normalizeBatch(selectedBatch);
+      const productIdStr = String(product.id);
+      const productBatch = getProductBatch(product);
+      const targetScope =
+        selectedBatch === 'ALL' ? productBatch : normalizeBatch(selectedBatch);
 
       return (customers || []).reduce((acc, c) => {
         return (
@@ -98,17 +91,17 @@ export default function FinancialMetricsBar({
             if (Array.isArray(h.items) && h.items.length > 0) {
               const matchedSum = h.items.reduce((iAcc, item) => {
                 const sameProduct =
-                  String(item.productId) === String(product.id) ||
+                  String(item.productId) === productIdStr ||
                   (!item.productId &&
                     String(item.name || '').trim().toLowerCase() ===
                       String(product.name || '').trim().toLowerCase());
                 const itemBatch = normalizeBatch(
-                  item.batch || h.batch || targetBatch
+                  item.batch || h.batch || productBatch
                 );
                 const batchOk =
                   selectedBatch === 'ALL'
-                    ? itemBatch === targetBatch
-                    : itemBatch === activeScopeBatch;
+                    ? !productBatch || itemBatch === productBatch
+                    : itemBatch === targetScope;
 
                 return sameProduct && batchOk
                   ? iAcc + (parseInt(item.qty, 10) || 0)
@@ -118,12 +111,12 @@ export default function FinancialMetricsBar({
             }
 
             const sameLegacyProduct =
-              String(h.product_id || h.productId) === String(product.id);
-            const entryBatch = normalizeBatch(h.batch || targetBatch);
+              String(h.product_id || h.productId) === productIdStr;
+            const entryBatch = normalizeBatch(h.batch || productBatch);
             const batchOk =
               selectedBatch === 'ALL'
-                ? entryBatch === targetBatch
-                : entryBatch === activeScopeBatch;
+                ? !productBatch || entryBatch === productBatch
+                : entryBatch === targetScope;
 
             return sameLegacyProduct && batchOk
               ? hAcc + (parseInt(h.qty, 10) || 1)
@@ -147,10 +140,11 @@ export default function FinancialMetricsBar({
       };
     }
 
+    const targetBatch = normalizeBatch(selectedBatch);
     const scopedProducts =
       selectedBatch === 'ALL'
         ? products
-        : products.filter((p) => matchesSelectedBatch(getProductBatch(p)));
+        : products.filter((p) => getProductBatch(p) === targetBatch);
 
     const inventoryCost = scopedProducts.reduce((acc, p) => {
       const soldQty = getProductSoldQtyForBatch(p);
@@ -206,7 +200,6 @@ export default function FinancialMetricsBar({
         0
       );
     } else {
-      const target = normalizeBatch(selectedBatch);
       (customers || []).forEach((c) => {
         let batchSaleTotal = 0;
         let batchPaidTotal = 0;
@@ -215,7 +208,7 @@ export default function FinancialMetricsBar({
         (c.history || []).forEach((h) => {
           const entryBatch = normalizeBatch(h.batch);
           if (h.type === 'Payment') {
-            if (entryBatch === target) {
+            if (entryBatch === targetBatch) {
               batchPaymentsReconciled += parseFloat(h.paid) || 0;
             }
             return;
@@ -223,7 +216,7 @@ export default function FinancialMetricsBar({
 
           if (Array.isArray(h.items) && h.items.length > 0) {
             const matchingItems = h.items.filter(
-              (item) => normalizeBatch(item.batch || h.batch) === target
+              (item) => normalizeBatch(item.batch || h.batch) === targetBatch
             );
             if (matchingItems.length > 0) {
               const itemsSum = matchingItems.reduce(
@@ -237,7 +230,7 @@ export default function FinancialMetricsBar({
               batchSaleTotal += itemsSum;
               batchPaidTotal += (parseFloat(h.paid) || 0) * ratio;
             }
-          } else if (entryBatch === target) {
+          } else if (entryBatch === targetBatch) {
             batchSaleTotal += parseFloat(h.total) || 0;
             batchPaidTotal += parseFloat(h.paid) || 0;
           }
@@ -265,10 +258,9 @@ export default function FinancialMetricsBar({
     customers,
     priceMap,
     selectedBatch,
-    matchesSelectedBatch,
+    normalizeBatch,
     getProductBatch,
     getProductSoldQtyForBatch,
-    normalizeBatch,
     fallbackInventoryCost,
     fallbackExpectedRevenue,
     fallbackPotentialRetail,
@@ -277,7 +269,7 @@ export default function FinancialMetricsBar({
     fallbackOutstandingDebt
   ]);
 
-  const handleSetDefaultBatch = (e) => {
+  const handleSelectBatch = (e) => {
     const next = normalizeBatch(e.target.value) || 'ALL';
     setSelectedBatch(next);
   };
@@ -307,7 +299,7 @@ export default function FinancialMetricsBar({
           <select
             id="metrics-batch-select"
             value={selectedBatch}
-            onChange={handleSetDefaultBatch}
+            onChange={handleSelectBatch}
             className="border border-gray-200 bg-gray-50 hover:bg-white text-gray-900 text-xs font-extrabold px-3 py-1.5 rounded-lg focus:outline-none focus:border-[#f68b1e]"
           >
             {availableBatches.map((b) => (

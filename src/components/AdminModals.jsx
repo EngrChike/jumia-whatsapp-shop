@@ -17,8 +17,8 @@ export default function AdminModals({
   return (
     <>
       {isPasswordModalOpen && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white p-6 rounded-2xl w-full max-w-sm space-y-4 shadow-2xl border border-gray-200">
+        <div className="fixed inset-0 bg-black/60 flex items-start sm:items-center justify-center z-50 p-4 pt-12 sm:pt-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-2xl w-full max-w-sm max-h-[85vh] overflow-y-auto space-y-4 shadow-2xl border border-gray-200">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-black text-sm text-gray-900 uppercase flex items-center">
                 <Lock className="w-4 h-4 mr-1.5 text-amber-500" /> Mot de passe requis
@@ -72,8 +72,8 @@ export default function AdminModals({
       )}
 
       {editingPayment && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white p-6 rounded-xl w-full max-w-md space-y-4 shadow-xl border border-gray-200">
+        <div className="fixed inset-0 bg-black/60 flex items-start sm:items-center justify-center z-50 p-4 pt-12 sm:pt-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-xl w-full max-w-md max-h-[85vh] overflow-y-auto space-y-4 shadow-xl border border-gray-200">
             <div className="flex justify-between items-center border-b pb-2">
               <h3 className="font-black text-base text-gray-900">Modifier le Paiement</h3>
               <button
@@ -140,8 +140,8 @@ export default function AdminModals({
       )}
 
       {editingSale && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white p-6 rounded-xl w-full max-w-lg space-y-4 shadow-xl">
+        <div className="fixed inset-0 bg-black/60 flex items-start sm:items-center justify-center z-50 p-4 pt-12 sm:pt-4 overflow-y-auto">
+          <div className="bg-white p-6 rounded-xl w-full max-w-lg max-h-[85vh] overflow-y-auto space-y-4 shadow-xl">
             <h3 className="font-black text-lg text-gray-900 border-b pb-2">
               Modifier les Quantités Achetées
             </h3>
@@ -176,7 +176,7 @@ export default function AdminModals({
             </div>
             <div className="bg-orange-50 p-3 rounded-lg border border-orange-200">
               <p className="text-xs text-orange-800 font-bold leading-relaxed">
-                * Si vous réduisez la quantité, les articles seront automatiquement remis en stock. Si
+                Si vous réduisez la quantité, les articles seront automatiquement remis en stock. Si
                 vous fixez la quantité à 0, l'article sera retiré. Les dettes de ce client
                 seront recalculées.
               </p>

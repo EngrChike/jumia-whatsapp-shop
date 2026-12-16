@@ -1384,6 +1384,9 @@ export default function AdminApp() {
 
         <FinancialMetricsBar
           isFiguresHidden={isFiguresHidden}
+          products={products}
+          customers={customers}
+          priceMap={priceMap}
           totalInventoryCost={totalInventoryCost}
           totalExpectedRevenue={totalExpectedRevenue}
           totalPotentialRetail={totalPotentialRetail}
