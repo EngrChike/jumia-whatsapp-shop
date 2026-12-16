@@ -456,7 +456,6 @@ export default function AdminApp() {
         }
       }
 
-      // Immediate local state reflection
       setProducts((prev) => {
         const archivedUpdated = prev.map((p) => {
           if (oldBatchToArchive === 'ALL_ACTIVE' && !p.is_archived && p.batch_reference !== targetBatch) {
@@ -760,7 +759,6 @@ export default function AdminApp() {
         }
       }
 
-      // Immediate state update for instant financial & stock display
       setProducts((prev) =>
         prev.map((p) => {
           const soldItem = cartItems.find((i) => String(i.productId) === String(p.id));
@@ -949,7 +947,6 @@ export default function AdminApp() {
         })
         .eq('id', editingSale.id);
 
-      // Immediate local state update for products & customers
       if (Object.keys(stockAdjustments).length > 0) {
         setProducts((prev) =>
           prev.map((p) => {
@@ -1300,6 +1297,13 @@ export default function AdminApp() {
     return Array.from(set);
   }, [customers, products]);
 
+  const navTabs = [
+    { id: 'inventory', label: 'Inventory & Batches', Icon: Package },
+    { id: 'customers', label: 'Customer Ledger & Cart', Icon: Users },
+    { id: 'analysis', label: 'Analyse Produits & Stock', Icon: BarChart3 },
+    { id: 'storefront', label: 'Front-Page Preview', Icon: Eye }
+  ];
+
   if (!authInitialized) {
     return (
       <div className="min-h-screen bg-[#f5f5f7] flex items-center justify-center p-4 text-xs font-bold text-gray-500">
@@ -1325,63 +1329,55 @@ export default function AdminApp() {
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-gray-900 font-sans p-3 sm:p-6 lg:p-8 relative">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab('inventory')}
-              className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
-                activeTab === 'inventory' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              <Package className="w-4 h-4" /> <span>Inventory & Batches</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('customers')}
-              className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
-                activeTab === 'customers' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              <Users className="w-4 h-4" /> <span>Customer Ledger & Cart</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('analysis')}
-              className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
-                activeTab === 'analysis' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" /> <span>Analyse Produits & Stock</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('storefront')}
-              className={`flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-bold rounded-lg flex items-center justify-center space-x-2 ${
-                activeTab === 'storefront' ? 'bg-[#f68b1e] text-white' : 'bg-gray-100 text-gray-600'
-              }`}
-            >
-              <Eye className="w-4 h-4" /> <span>Front-Page Preview</span>
-            </button>
+        <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-gray-200/90 shadow-sm space-y-3.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center lg:justify-start gap-2.5 w-full lg:w-auto">
+            {navTabs.map(({ id, label, Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`min-h-[54px] sm:min-h-0 px-3.5 py-2.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold rounded-xl flex flex-col sm:flex-row items-center justify-center text-center gap-1.5 sm:gap-2 transition-all border ${
+                    isActive
+                      ? 'bg-[#f68b1e] text-white border-[#f68b1e] shadow-xs'
+                      : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200/80'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-white' : 'text-[#f68b1e]'
+                    }`}
+                  />
+                  <span className="leading-tight">{label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center justify-center lg:justify-end gap-2.5 pt-2.5 border-t border-gray-100 lg:pt-0 lg:border-t-0">
             <button
               type="button"
               onClick={toggleHideFigures}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center space-x-1.5 transition-colors ${
-                !isFiguresHidden ? 'bg-amber-100 text-amber-800' : 'bg-zinc-100 text-zinc-700'
+              className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors border ${
+                !isFiguresHidden
+                  ? 'bg-amber-100 text-amber-900 border-amber-200'
+                  : 'bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border-zinc-200'
               }`}
             >
-              {isFiguresHidden ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              {isFiguresHidden ? (
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Unlock className="w-3.5 h-3.5 shrink-0" />
+              )}
               <span>{isFiguresHidden ? 'Afficher les Chiffres' : 'Masquer Chiffres'}</span>
             </button>
             <button
               type="button"
               onClick={handleAdminLogout}
-              className="px-3 py-1.5 text-xs font-bold bg-red-50 text-red-600 rounded-lg hover:bg-red-100 flex items-center justify-center space-x-1.5"
+              className="px-3.5 py-2 text-xs font-bold bg-red-50 text-red-600 border border-red-200/80 rounded-xl hover:bg-red-100 flex items-center justify-center gap-1.5 transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5" /> <span>Déconnexion</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" /> <span>Déconnexion</span>
             </button>
           </div>
         </div>
