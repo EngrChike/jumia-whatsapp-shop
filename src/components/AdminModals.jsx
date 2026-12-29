@@ -161,11 +161,16 @@ export default function AdminModals({
                     <label className="text-xs font-bold text-gray-600">Qté:</label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min="0"
+                      step="0.5"
                       value={item.qty}
                       onChange={(e) => {
                         const newItems = [...editingSale.items];
-                        newItems[index].qty = parseInt(e.target.value, 10) || 0;
+                        const parsed = parseFloat(e.target.value);
+                        newItems[index].qty = isNaN(parsed)
+                          ? 0
+                          : Math.round(parsed * 100) / 100;
                         setEditingSale({ ...editingSale, items: newItems });
                       }}
                       className="w-16 border p-1.5 text-center text-sm rounded-lg font-bold"
@@ -190,7 +195,7 @@ export default function AdminModals({
                 Annuler
               </button>
               <button
-                type="button"
+                type="submit"
                 onClick={onSaveSaleEdit}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg uppercase tracking-wide"
               >

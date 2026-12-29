@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 import { DEFAULT_PRODUCT_IMAGE, getEffectiveBatchPrice } from '../utils/batchPricing';
 
+// Helper to cleanly parse decimal quantities (0.5, 1.5, 6.5, etc.) without float errors
+const parseQty = (val) => {
+  const num = parseFloat(val);
+  return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+};
+
 export default function ProductBatchAnalysisTab({
   products = [],
   customers = [],
@@ -57,9 +63,9 @@ export default function ProductBatchAnalysisTab({
                   String(productBatch).trim().toUpperCase();
 
               if (sameProduct && sameBatch) {
-                const qty = parseInt(item.qty, 10) || 0;
+                const qty = parseQty(item.qty);
                 const unitPrice = parseFloat(item.price) || 0;
-                matchedQty += qty;
+                matchedQty = parseQty(matchedQty + qty);
                 matchedAmount += qty * unitPrice;
                 if (item.batch) matchedBatch = item.batch;
               }
@@ -70,12 +76,12 @@ export default function ProductBatchAnalysisTab({
               String(entry.batch).trim().toUpperCase() ===
                 String(productBatch).trim().toUpperCase())
           ) {
-            matchedQty = parseInt(entry.qty, 10) || 0;
+            matchedQty = parseQty(entry.qty);
             matchedAmount = parseFloat(entry.total) || 0;
           }
 
           if (matchedQty > 0) {
-            totalSold += matchedQty;
+            totalSold = parseQty(totalSold + matchedQty);
             totalSalesValue += matchedAmount;
 
             const existingBuyer = buyerMap.get(customer.id) || {
@@ -88,7 +94,7 @@ export default function ProductBatchAnalysisTab({
               lastDate: entry.date || ''
             };
 
-            existingBuyer.qtyBought += matchedQty;
+            existingBuyer.qtyBought = parseQty(existingBuyer.qtyBought + matchedQty);
             existingBuyer.amountBought += matchedAmount;
             existingBuyer.batches.add(matchedBatch);
             if (entry.date && entry.date > existingBuyer.lastDate) {
@@ -99,22 +105,24 @@ export default function ProductBatchAnalysisTab({
         }
       }
 
-      const actualRemaining = Math.max(0, parseInt(product.quantity, 10) || 0);
+      const actualRemaining = Math.max(0, parseQty(product.quantity));
       const rawInitial =
         product.initial_quantity !== undefined &&
         product.initial_quantity !== null &&
         product.initial_quantity !== ''
-          ? parseInt(product.initial_quantity, 10)
+          ? parseQty(product.initial_quantity)
           : null;
 
       // If initial_quantity is set, expected remaining is initial_quantity - totalSold.
       // Otherwise infer initial entry as actualRemaining + totalSold.
       const initialEntry =
-        rawInitial !== null ? Math.max(0, rawInitial) : actualRemaining + totalSold;
-      const expectedRemaining = Math.max(0, initialEntry - totalSold);
+        rawInitial !== null
+          ? Math.max(0, rawInitial)
+          : parseQty(actualRemaining + totalSold);
+      const expectedRemaining = Math.max(0, parseQty(initialEntry - totalSold));
 
       // Positive variance means actual stock is LESS than (initial - sold) -> potential missing/unlogged stock
-      const missingOrVariance = expectedRemaining - actualRemaining;
+      const missingOrVariance = parseQty(expectedRemaining - actualRemaining);
       const hasDiscrepancy = missingOrVariance !== 0;
 
       const buyers = Array.from(buyerMap.values())
@@ -173,12 +181,14 @@ export default function ProductBatchAnalysisTab({
   const summary = useMemo(() => {
     return filteredRows.reduce(
       (acc, r) => {
-        acc.initial += r.initialEntry;
-        acc.sold += r.totalSold;
-        acc.remaining += r.actualRemaining;
+        acc.initial = parseQty(acc.initial + r.initialEntry);
+        acc.sold = parseQty(acc.sold + r.totalSold);
+        acc.remaining = parseQty(acc.remaining + r.actualRemaining);
         acc.salesValue += r.totalSalesValue;
         if (r.hasDiscrepancy) acc.discrepancyCount += 1;
-        if (r.missingOrVariance > 0) acc.missingUnits += r.missingOrVariance;
+        if (r.missingOrVariance > 0) {
+          acc.missingUnits = parseQty(acc.missingUnits + r.missingOrVariance);
+        }
         return acc;
       },
       {
@@ -247,10 +257,10 @@ export default function ProductBatchAnalysisTab({
           <div>
             <h3 className="font-black text-xs sm:text-sm uppercase tracking-wide text-gray-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#f68b1e]" />
-              <span>Analyse Produit par Batch, Clients Acheteurs &amp; Contrôle Stock</span>
+              <span>Analyse Produit par Batch, Clients Acheteurs & Contrôle Stock</span>
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              Suivi de l&apos;entrée en stock jusqu&apos;à l&apos;épuisement, meilleurs acheteurs par
+              Suivi de l'entrée en stock jusqu'à l'épuisement, meilleurs acheteurs par
               article et vérification des écarts.
             </p>
           </div>
@@ -296,7 +306,7 @@ export default function ProductBatchAnalysisTab({
           <table className="w-full text-left text-xs min-w-[880px]">
             <thead>
               <tr className="bg-gray-50 text-gray-500 font-bold border-b">
-                <th className="p-2.5">Produit &amp; Batch</th>
+                <th className="p-2.5">Produit & Batch</th>
                 <th className="p-2.5 text-center">Entrée</th>
                 <th className="p-2.5 text-center">Vendu</th>
                 <th className="p-2.5 text-center">Attendu / Réel</th>
