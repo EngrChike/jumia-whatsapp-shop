@@ -231,9 +231,10 @@ export default function InventoryBatchTab({
                         <input
                           type="number"
                           min="0"
+                          step="0.5"
                           value={row.qty}
                           onChange={(e) =>
-                            onUpdateStagedRow(row.tempId, 'qty', parseInt(e.target.value, 10) || 0)
+                            onUpdateStagedRow(row.tempId, 'qty', parseFloat(e.target.value) || 0)
                           }
                           className="w-20 border p-1.5 rounded text-center font-bold text-xs"
                         />
@@ -351,6 +352,8 @@ export default function InventoryBatchTab({
                 </label>
                 <input
                   type="number"
+                  min="0"
+                  step="0.5"
                   placeholder="Initial"
                   value={initialQuantity}
                   onChange={(e) => setInitialQuantity(e.target.value)}
@@ -363,6 +366,8 @@ export default function InventoryBatchTab({
                 </label>
                 <input
                   type="number"
+                  min="0"
+                  step="0.5"
                   placeholder="Stock"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
@@ -489,6 +494,8 @@ export default function InventoryBatchTab({
                       <td className="p-2.5 text-center">
                         <input
                           type="number"
+                          min="0"
+                          step="0.5"
                           value={p.quantity !== null ? p.quantity : 0}
                           onChange={(e) => onUpdateStockVolume(p.id, e.target.value)}
                           className="w-16 border text-center p-1 rounded font-bold"

@@ -89,7 +89,9 @@ export default function CustomerLedgerTab({
   };
 
   const handleKeypadDigit = (digit) => {
-    const base = keypadTargetValue === '0' ? '' : keypadTargetValue;
+    if (digit === '.' && keypadTargetValue.includes('.')) return;
+    const base =
+      keypadTargetValue === '0' && digit !== '.' ? '' : keypadTargetValue;
     applyKeypadValue(`${base}${digit}`);
   };
 
@@ -534,7 +536,7 @@ export default function CustomerLedgerTab({
 
                 <div className="bg-gray-50 p-3.5 rounded-xl border space-y-3">
                   <label className="text-[10px] text-gray-500 font-bold uppercase block">
-                    Ajouter des articles (Nouveau Batch ou Reste Ancien Batch au Prix Actuel)
+                    Ajouter des articles (0.5 = Demi-carton / 6 pcs)
                   </label>
 
                   <div className="grid grid-cols-1 gap-2">
@@ -545,7 +547,7 @@ export default function CustomerLedgerTab({
                     >
                       <option value="">-- Choisir un produit en stock --</option>
                       {products
-                        .filter((p) => (parseInt(p.quantity, 10) || 0) > 0)
+                        .filter((p) => (parseFloat(p.quantity) || 0) > 0)
                         .map((p) => {
                           const activePrice = getEffectiveBatchPrice(p, priceMap);
                           return (
@@ -561,8 +563,9 @@ export default function CustomerLedgerTab({
                       <div className="flex items-center border rounded-lg bg-white pr-1">
                         <input
                           type="number"
-                          inputMode="numeric"
-                          min="1"
+                          inputMode="decimal"
+                          min="0.5"
+                          step="0.5"
                           placeholder="Qté"
                           value={cartQty}
                           onChange={(e) => setCartQty(e.target.value)}
@@ -614,12 +617,13 @@ export default function CustomerLedgerTab({
                               <td className="p-2 text-center">
                                 <input
                                   type="number"
-                                  inputMode="numeric"
-                                  min="1"
+                                  inputMode="decimal"
+                                  min="0.5"
+                                  step="0.5"
                                   value={item.qty}
                                   onChange={(e) => onUpdateCartItemQty(index, e.target.value)}
                                   onFocus={handleInputFocus}
-                                  className="w-12 border text-center p-1 rounded font-bold text-xs"
+                                  className="w-14 border text-center p-1 rounded font-bold text-xs"
                                 />
                               </td>
                               <td className="p-2 text-right">
@@ -712,10 +716,10 @@ export default function CustomerLedgerTab({
                       ))}
                       <button
                         type="button"
-                        onClick={handleKeypadClear}
-                        className="py-2 bg-red-50 border border-red-200 rounded-lg text-xs font-extrabold text-red-600"
+                          onClick={() => handleKeypadDigit('.')}
+                        className="py-2 bg-orange-50 border border-orange-200 rounded-lg text-sm font-black text-orange-700"
                       >
-                        Effacer
+                        .
                       </button>
                       <button
                         type="button"
@@ -732,6 +736,13 @@ export default function CustomerLedgerTab({
                         ← Retour
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick={handleKeypadClear}
+                      className="w-full py-1.5 bg-red-50 border border-red-200 rounded-lg text-xs font-extrabold text-red-600"
+                    >
+                      Effacer tout
+                    </button>
                   </div>
                 )}
 

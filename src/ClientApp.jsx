@@ -2,6 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from './utils/supabaseClient';
 import { ShoppingCart, Smartphone, Star, Heart, Video, Search, X, Lock } from 'lucide-react';
 
+// Helper to cleanly parse and avoid floating-point errors (supports 0.5, 1, 1.5, etc.)
+const parseQty = (val) => {
+  const num = parseFloat(val);
+  return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+};
+
 export default function ClientApp() {
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
@@ -34,31 +40,39 @@ export default function ClientApp() {
   };
 
   const addToCart = (product) => {
-    const stockAvailable = product.quantity !== null ? product.quantity : (product.stock_status ? 999 : 0);
+    const stockAvailable =
+      product.quantity !== null ? parseQty(product.quantity) : (product.stock_status ? 999 : 0);
     if (stockAvailable <= 0) return;
+
+    const initialStep = stockAvailable >= 1 ? 1 : 0.5;
 
     setCart(curr => {
       const found = curr.find(item => item.id === product.id);
       if (found) {
+        const nextQty = parseQty(parseQty(found.quantity) + 0.5);
         return curr.map(item => 
           item.id === product.id
-            ? { ...item, quantity: item.quantity < stockAvailable ? item.quantity + 1 : item.quantity }
+            ? { ...item, quantity: nextQty <= stockAvailable ? nextQty : item.quantity }
             : item
         );
       }
-      return [...curr, { ...product, quantity: 1 }];
+      return [...curr, { ...product, quantity: initialStep }];
     });
   };
 
   const getProductCartQty = (productId) => {
     const item = cart.find(i => i.id === productId);
-    return item ? item.quantity : 0;
+    return item ? parseQty(item.quantity) : 0;
   };
 
   const changeQuantity = (product, delta) => {
     const currentQty = getProductCartQty(product.id);
-    const newQty = currentQty + delta;
-    const stockAvailable = product.quantity !== null ? product.quantity : (product.stock_status ? 999 : 0);
+    const newQty = parseQty(currentQty + delta);
+    const sourceProd = products.find(p => p.id === product.id) || product;
+    const stockAvailable =
+      sourceProd.quantity !== null
+        ? parseQty(sourceProd.quantity)
+        : (sourceProd.stock_status ? 999 : 0);
 
     if (newQty <= 0) {
       setCart(curr => curr.filter(i => i.id !== product.id));
@@ -67,14 +81,16 @@ export default function ClientApp() {
     }
   };
 
-  const cartTotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + (item.price * parseQty(item.quantity)), 0);
+  const cartCount = parseQty(cart.reduce((sum, item) => sum + parseQty(item.quantity), 0));
 
   const handleWhatsAppCheckout = () => {
     if (cart.length === 0) return;
     let msg = '✨ *DONCHIKE COSMETICS - NOUVELLE COMMANDE* ✨\n------------------------------------------\n\n';
     cart.forEach((item, idx) => {
-      msg += `🛍️ *${idx + 1}. ${item.name}*\n  Prix: ${item.price.toLocaleString()} FCFA\n  Qté: ${item.quantity}\n------------------------------------------\n`;
+      const qty = parseQty(item.quantity);
+      const qtyLabel = qty === 0.5 ? '0.5 (½ carton / 6 pcs)' : `${qty}`;
+      msg += `🛍️ *${idx + 1}. ${item.name}*\n  Prix: ${item.price.toLocaleString()} FCFA\n  Qté: ${qtyLabel}\n------------------------------------------\n`;
     });
     msg += `\n🎯 *TOTAL GÉNÉRAL:* ${cartTotal.toLocaleString()} FCFA\n\nMerci de confirmer la disponibilité pour expédition immédiate !`;
     window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -128,7 +144,7 @@ export default function ClientApp() {
           <div>
             <span className="bg-[#f68b1e]/10 text-[#f68b1e] text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full border border-[#f68b1e]/20">✨ Meilleure Expérience d'Achat</span>
             <h1 className="text-xl md:text-3xl font-black mt-2.5 tracking-tight">Collection Don Chike Cosmetics</h1>
-            <p className="text-zinc-400 text-xs mt-1">Sélectionnez vos articles et passez votre commande instantanément via WhatsApp.</p>
+            <p className="text-zinc-400 text-xs mt-1">Sélectionnez vos articles (0.5 = ½ carton / 6 pcs) et passez votre commande via WhatsApp.</p>
           </div>
           <div className="bg-white/5 px-4 py-2.5 rounded-xl border border-white/10 mt-4 md:mt-0">
             <p className="text-[10px] text-zinc-400 uppercase tracking-wider">Livraison Rapide</p>
@@ -199,9 +215,9 @@ export default function ClientApp() {
                       <div className="mt-2.5">
                         {itemQtyInCart > 0 ? (
                           <div className="flex items-center justify-between border border-[#f68b1e] rounded-lg overflow-hidden bg-white h-7 shadow-sm">
-                            <button onClick={() => changeQuantity(p, -1)} className="bg-[#f68b1e]/5 text-[#f68b1e] w-8 h-full flex items-center justify-center font-bold">-</button>
+                            <button onClick={() => changeQuantity(p, -0.5)} className="bg-[#f68b1e]/5 text-[#f68b1e] w-8 h-full flex items-center justify-center font-bold">-</button>
                             <span className="w-full text-center text-xs font-black text-black">{itemQtyInCart}</span>
-                            <button onClick={() => changeQuantity(p, 1)} className="bg-[#f68b1e]/5 text-[#f68b1e] w-8 h-full flex items-center justify-center font-bold">+</button>
+                            <button onClick={() => changeQuantity(p, 0.5)} className="bg-[#f68b1e]/5 text-[#f68b1e] w-8 h-full flex items-center justify-center font-bold">+</button>
                           </div>
                         ) : (
                           <button onClick={() => addToCart(p)} className="w-full bg-[#f68b1e] hover:bg-[#e07a16] text-white font-bold py-1.5 rounded-lg text-xs tracking-wide transition-all">
@@ -247,9 +263,9 @@ export default function ClientApp() {
                         </div>
                       </div>
                       <div className="flex items-center space-x-1.5 bg-white border rounded p-0.5">
-                        <button onClick={() => changeQuantity(item, -1)} className="px-1.5 text-gray-500 font-bold">-</button>
+                        <button onClick={() => changeQuantity(item, -0.5)} className="px-1.5 text-gray-500 font-bold">-</button>
                         <span className="text-xs font-bold px-1 text-black">{item.quantity}</span>
-                        <button onClick={() => changeQuantity(item, 1)} className="px-1.5 text-gray-500 font-bold">+</button>
+                        <button onClick={() => changeQuantity(item, 0.5)} className="px-1.5 text-gray-500 font-bold">+</button>
                       </div>
                     </div>
                   ))}

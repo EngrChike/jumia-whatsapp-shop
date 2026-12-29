@@ -20,6 +20,12 @@ import AdminModals from './components/AdminModals';
 const TAB_STORAGE_KEY = 'akuDonActiveTab';
 const CART_STORAGE_KEY = 'akuDonCart';
 
+// Helper to cleanly parse and avoid floating-point errors (supports 0.5, 1, 1.5, etc.)
+const parseQty = (val) => {
+  const num = parseFloat(val);
+  return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+};
+
 export default function AdminApp() {
   const [session, setSession] = useState(null);
   const [authInitialized, setAuthInitialized] = useState(false);
@@ -341,7 +347,7 @@ export default function AdminApp() {
     const parsed = lines.map((line, idx) => {
       const parts = line.split('|').map((s) => s.trim());
       const itemName = parts[0] || `Article ${idx + 1}`;
-      const qty = parseInt(parts[1], 10) || 1;
+      const qty = parseQty(parts[1]) || 1;
       const parsedCost = parseFloat((parts[2] || '').replace(/[^0-9.]/g, '')) || 0;
       const parsedSell =
         parseFloat((parts[3] || '').replace(/[^0-9.]/g, '')) || Math.round(parsedCost * 1.25);
@@ -409,7 +415,7 @@ export default function AdminApp() {
       }
 
       const newProductPayloads = validRows.map((row) => {
-        const qtyVal = Math.max(0, parseInt(row.qty, 10) || 0);
+        const qtyVal = Math.max(0, parseQty(row.qty));
         const costVal = Math.max(0, parseFloat(row.costPrice) || 0);
         const priceVal = Math.max(0, parseFloat(row.price) || 0);
         const noteText = [
@@ -494,12 +500,12 @@ export default function AdminApp() {
       if (imageFile) {
         image_url = await uploadProductImageToStorage(supabase, imageFile);
       }
-      const parsedQty = parseInt(quantity, 10) || 0;
+      const parsedQty = parseQty(quantity);
       const parsedInitQty =
         initialQuantity !== ''
-          ? parseInt(initialQuantity, 10)
+          ? parseQty(initialQuantity)
           : editingProduct
-          ? editingProduct.initial_quantity
+          ? parseQty(editingProduct.initial_quantity)
           : parsedQty;
 
       const payload = {
@@ -583,7 +589,7 @@ export default function AdminApp() {
   };
 
   const handleUpdateStockVolume = async (id, newVolume) => {
-    const parsedVolume = Math.max(0, parseInt(newVolume, 10) || 0);
+    const parsedVolume = Math.max(0, parseQty(newVolume));
     setProducts((prev) =>
       prev.map((p) =>
         String(p.id) === String(id)
@@ -620,10 +626,11 @@ export default function AdminApp() {
     if (!cartProductId) return;
     const prod = products.find((p) => String(p.id) === String(cartProductId));
     if (!prod) return;
-    const qty = Math.max(1, parseInt(cartQty, 10) || 1);
+    const qty = Math.max(0.5, parseQty(cartQty) || 0.5);
+    const availableStock = parseQty(prod.quantity);
 
-    if (qty > prod.quantity) {
-      alert(`Quantité sélectionnée supérieure au stock disponible (${prod.quantity}).`);
+    if (qty > availableStock) {
+      alert(`Quantité sélectionnée supérieure au stock disponible (${availableStock}).`);
       return;
     }
 
@@ -634,9 +641,9 @@ export default function AdminApp() {
 
     if (existingIndex > -1) {
       const updated = [...cartItems];
-      const nextQty = updated[existingIndex].qty + qty;
-      if (nextQty > prod.quantity) {
-        alert(`Stock insuffisant pour ajouter ${qty} unité(s) supplémentaire(s).`);
+      const nextQty = parseQty(parseQty(updated[existingIndex].qty) + qty);
+      if (nextQty > availableStock) {
+        alert(`Stock insuffisant pour ajouter ${qty} carton(s) supplémentaire(s).`);
         return;
       }
       updated[existingIndex].qty = nextQty;
@@ -661,7 +668,7 @@ export default function AdminApp() {
   const handleRemoveFromCart = (index) => setCartItems(cartItems.filter((_, i) => i !== index));
 
   const handleUpdateCartItemQty = (index, newQty) => {
-    const qty = Math.max(0, parseInt(newQty, 10) || 0);
+    const qty = Math.max(0, parseQty(newQty));
     const updated = [...cartItems];
     updated[index].qty = qty;
     setCartItems(updated);
@@ -674,7 +681,7 @@ export default function AdminApp() {
     setCartItems(updated);
   };
 
-  const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const cartTotal = cartItems.reduce((sum, item) => sum + item.price * parseQty(item.qty), 0);
   const paidAmount = parseFloat(ledgerForm.initialPaid) || 0;
   const remainingDebt = Math.max(0, cartTotal - paidAmount);
 
@@ -699,7 +706,9 @@ export default function AdminApp() {
         .map((item) => `${item.qty}x ${item.name} [${item.batch}] @ ${item.price.toLocaleString()}`)
         .join(', ');
       const currentDate = new Date().toISOString().split('T')[0];
-      const totalSoldQty = cartItems.reduce((sum, item) => sum + item.qty, 0);
+      const totalSoldQty = parseQty(
+        cartItems.reduce((sum, item) => sum + parseQty(item.qty), 0)
+      );
       let targetCustomerId = ledgerForm.customerId;
 
       if (ledgerForm.customerId === 'new') {
@@ -750,7 +759,7 @@ export default function AdminApp() {
         if (item.productId) {
           const selectedProd = products.find((p) => String(p.id) === String(item.productId));
           if (selectedProd) {
-            const newStock = Math.max(0, selectedProd.quantity - item.qty);
+            const newStock = Math.max(0, parseQty(parseQty(selectedProd.quantity) - parseQty(item.qty)));
             await supabase
               .from('products')
               .update({ quantity: newStock, stock_status: newStock > 0 })
@@ -763,7 +772,7 @@ export default function AdminApp() {
         prev.map((p) => {
           const soldItem = cartItems.find((i) => String(i.productId) === String(p.id));
           if (!soldItem) return p;
-          const nextQty = Math.max(0, (parseInt(p.quantity, 10) || 0) - soldItem.qty);
+          const nextQty = Math.max(0, parseQty(parseQty(p.quantity) - parseQty(soldItem.qty)));
           return { ...p, quantity: nextQty, stock_status: nextQty > 0 };
         })
       );
@@ -835,7 +844,7 @@ export default function AdminApp() {
         if (item.productId) {
           const prod = products.find((p) => String(p.id) === String(item.productId));
           if (prod) {
-            const newStock = prod.quantity + item.qty;
+            const newStock = parseQty(parseQty(prod.quantity) + parseQty(item.qty));
             await supabase
               .from('products')
               .update({ quantity: newStock, stock_status: newStock > 0 })
@@ -900,13 +909,14 @@ export default function AdminApp() {
         const originalItem = editingSale.originalItems.find(
           (i) => String(i.productId) === String(editedItem.productId)
         );
-        const originalQty = originalItem ? originalItem.qty : 0;
-        const qtyDiff = originalQty - editedItem.qty;
+        const originalQty = originalItem ? parseQty(originalItem.qty) : 0;
+        const editedQty = parseQty(editedItem.qty);
+        const qtyDiff = parseQty(originalQty - editedQty);
 
         if (qtyDiff !== 0) {
           const prod = products.find((p) => String(p.id) === String(editedItem.productId));
           if (prod) {
-            const newStock = prod.quantity + qtyDiff;
+            const newStock = parseQty(parseQty(prod.quantity) + qtyDiff);
             if (newStock < 0) throw new Error(`Stock insuffisant pour ${prod.name}`);
             stockAdjustments[String(prod.id)] = newStock;
             await supabase
@@ -916,11 +926,11 @@ export default function AdminApp() {
           }
         }
 
-        newTotal += editedItem.price * editedItem.qty;
-        newTotalQty += editedItem.qty;
+        newTotal += editedItem.price * editedQty;
+        newTotalQty = parseQty(newTotalQty + editedQty);
 
-        if (editedItem.qty > 0) {
-          updatedItems.push(editedItem);
+        if (editedQty > 0) {
+          updatedItems.push({ ...editedItem, qty: editedQty });
         }
       }
 
@@ -1192,9 +1202,9 @@ export default function AdminApp() {
           (c.history || []).reduce((hAcc, h) => {
             if (h.items && Array.isArray(h.items)) {
               const item = h.items.find((i) => String(i.productId) === String(productId));
-              return hAcc + (item ? parseInt(item.qty, 10) || 0 : 0);
+              return parseQty(hAcc + (item ? parseQty(item.qty) : 0));
             } else if (String(h.productId) === String(productId)) {
-              return hAcc + (parseInt(h.qty, 10) || 1);
+              return parseQty(hAcc + (parseQty(h.qty) || 1));
             }
             return hAcc;
           }, 0)
@@ -1207,9 +1217,9 @@ export default function AdminApp() {
   const getTrueInitialQty = useCallback(
     (p) => {
       if (p.initial_quantity !== undefined && p.initial_quantity !== null && p.initial_quantity !== '') {
-        return parseInt(p.initial_quantity, 10);
+        return parseQty(p.initial_quantity);
       }
-      return (parseInt(p.quantity, 10) || 0) + getProductSoldQty(p.id);
+      return parseQty(parseQty(p.quantity) + getProductSoldQty(p.id));
     },
     [getProductSoldQty]
   );
@@ -1232,9 +1242,9 @@ export default function AdminApp() {
   const totalPotentialRetail = useMemo(
     () =>
       products
-        .filter((p) => !p.is_archived || (parseInt(p.quantity, 10) || 0) > 0)
+        .filter((p) => !p.is_archived || parseQty(p.quantity) > 0)
         .reduce(
-          (acc, p) => acc + getEffectiveBatchPrice(p, priceMap) * (parseInt(p.quantity, 10) || 0),
+          (acc, p) => acc + getEffectiveBatchPrice(p, priceMap) * parseQty(p.quantity),
           0
         ),
     [products, priceMap]
@@ -1278,8 +1288,8 @@ export default function AdminApp() {
   const frontPageProducts = useMemo(
     () =>
       products.filter((p) => {
-        const qty = parseInt(p.quantity, 10);
-        return !isNaN(qty) && qty >= 1 && (!p.is_archived || qty >= 1);
+        const qty = parseQty(p.quantity);
+        return qty > 0 && (!p.is_archived || qty > 0);
       }),
     [products]
   );
