@@ -56,6 +56,14 @@ export default function CustomerLedgerTab({
 
   const debtorsList = customers.filter((c) => c.totalDebt > 0);
 
+  // Live calculation preview for the currently selected product & quantity
+  const selectedProduct = products.find((p) => String(p.id) === String(cartProductId));
+  const selectedUnitPrice = selectedProduct
+    ? getEffectiveBatchPrice(selectedProduct, priceMap)
+    : 0;
+  const parsedCartQty = parseFloat(cartQty) || 0;
+  const previewLineTotal = selectedUnitPrice * parsedCartQty;
+
   // Keep focused inputs scrolled into the visible area above mobile/tablet keypads
   const handleInputFocus = (e) => {
     setTimeout(() => {
@@ -594,59 +602,79 @@ export default function CustomerLedgerTab({
                         + Ajouter
                       </button>
                     </div>
+
+                    {/* LIVE PRICE × QUANTITY CALCULATION BOX */}
+                    {selectedProduct && (
+                      <div className="flex items-center justify-between px-3 py-2 bg-orange-50 border border-orange-200 rounded-lg text-xs">
+                        <span className="text-orange-900 font-semibold">
+                          Calcul ({selectedUnitPrice.toLocaleString()} × {parsedCartQty}):
+                        </span>
+                        <span className="text-sm font-black text-orange-700">
+                          {previewLineTotal.toLocaleString()}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {cartItems.length > 0 && (
                     <div className="mt-3 bg-white rounded-lg border overflow-x-auto">
-                      <table className="w-full text-left text-xs min-w-[340px]">
+                      <table className="w-full text-left text-xs min-w-[390px]">
                         <thead className="bg-gray-100 text-gray-500 font-bold border-b">
                           <tr>
                             <th className="p-2">Article (Batch)</th>
                             <th className="p-2 text-center">Qté</th>
                             <th className="p-2 text-right">Prix U.</th>
+                            <th className="p-2 text-right">Total</th>
                             <th className="p-2 text-center">Act</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {cartItems.map((item, index) => (
-                            <tr key={index}>
-                              <td className="p-2 font-bold">
-                                <div>{item.name}</div>
-                                <span className="text-[10px] text-orange-600">{item.batch}</span>
-                              </td>
-                              <td className="p-2 text-center">
-                                <input
-                                  type="number"
-                                  inputMode="decimal"
-                                  min="0.5"
-                                  step="0.5"
-                                  value={item.qty}
-                                  onChange={(e) => onUpdateCartItemQty(index, e.target.value)}
-                                  onFocus={handleInputFocus}
-                                  className="w-14 border text-center p-1 rounded font-bold text-xs"
-                                />
-                              </td>
-                              <td className="p-2 text-right">
-                                <input
-                                  type="number"
-                                  inputMode="numeric"
-                                  value={item.price}
-                                  onChange={(e) => onUpdateCartItemPrice(index, e.target.value)}
-                                  onFocus={handleInputFocus}
-                                  className="w-20 border text-right p-1 rounded font-bold text-xs"
-                                />
-                              </td>
-                              <td className="p-2 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveFromCart(index)}
-                                  className="text-red-500"
-                                >
-                                  <Trash2 className="w-4 h-4 inline" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
+                          {cartItems.map((item, index) => {
+                            const rowTotal =
+                              (parseFloat(item.price) || 0) * (parseFloat(item.qty) || 0);
+                            return (
+                              <tr key={index}>
+                                <td className="p-2 font-bold">
+                                  <div>{item.name}</div>
+                                  <span className="text-[10px] text-orange-600">{item.batch}</span>
+                                </td>
+                                <td className="p-2 text-center">
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    min="0.5"
+                                    step="0.5"
+                                    value={item.qty}
+                                    onChange={(e) => onUpdateCartItemQty(index, e.target.value)}
+                                    onFocus={handleInputFocus}
+                                    className="w-14 border text-center p-1 rounded font-bold text-xs"
+                                  />
+                                </td>
+                                <td className="p-2 text-right">
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    value={item.price}
+                                    onChange={(e) => onUpdateCartItemPrice(index, e.target.value)}
+                                    onFocus={handleInputFocus}
+                                    className="w-20 border text-right p-1 rounded font-bold text-xs"
+                                  />
+                                </td>
+                                <td className="p-2 text-right font-black text-orange-700 whitespace-nowrap">
+                                  {rowTotal.toLocaleString()}
+                                </td>
+                                <td className="p-2 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveFromCart(index)}
+                                    className="text-red-500"
+                                  >
+                                    <Trash2 className="w-4 h-4 inline" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -716,7 +744,7 @@ export default function CustomerLedgerTab({
                       ))}
                       <button
                         type="button"
-                          onClick={() => handleKeypadDigit('.')}
+                        onClick={() => handleKeypadDigit('.')}
                         className="py-2 bg-orange-50 border border-orange-200 rounded-lg text-sm font-black text-orange-700"
                       >
                         .
